@@ -47,6 +47,14 @@ class ReminderReceiver : BroadcastReceiver() {
             .setContentText(intent.getStringExtra("body") ?: "راجع يوم عملك")
             .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
         NotificationManagerCompat.from(context).notify(intent.getIntExtra("code", 7100), notification)
+        val db = CompanionDatabase(context)
+        val parts = db.getSetting("work_end", "15:30").split(":")
+        ReminderScheduler.schedule(
+            context,
+            parts.getOrNull(0)?.toIntOrNull() ?: 15,
+            parts.getOrNull(1)?.toIntOrNull() ?: 30,
+            db.getSetting("remind_before", "15").toIntOrNull() ?: 15,
+        )
     }
 }
 
