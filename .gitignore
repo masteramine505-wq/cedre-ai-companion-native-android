@@ -1,4 +1,5 @@
 .gradle/
+._*
 .idea/
 local.properties
 **/build/
