@@ -198,7 +198,16 @@ private enum class Tab(val label: String, val icon: String) {
             Field("نهاية الدوام (HH:mm)",end){end=it};Field("التذكير قبلها بالدقائق",before){before=it}
             PrimaryButton("حفظ وتفعيل التنبيهات",{
                 WorkSchedule.parse(end,before).onSuccess { schedule ->
-                    model.saveSchedule(schedule) { result -> if(result is ReminderScheduleResult.NotificationPermissionRequired) { pendingSchedule=schedule; permission.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+                    model.saveSchedule(schedule) { result ->
+                        if (result is ReminderScheduleResult.NotificationPermissionRequired) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                pendingSchedule = schedule
+                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                model.notificationPermissionDenied()
+                            }
+                        }
+                    }
                 }
             },Modifier.fillMaxWidth())
             Text("قد يؤخر Android التنبيه قليلًا لتوفير البطارية؛ لا يستخدم التطبيق إذن المنبّه الدقيق.",color=Muted,fontSize=12.sp)
