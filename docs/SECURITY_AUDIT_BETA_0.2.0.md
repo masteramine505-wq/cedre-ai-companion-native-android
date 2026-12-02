@@ -1,6 +1,6 @@
 # Beta 0.2.0 Security Review
 
-Date: 2026-12-02  
+Date: 2026-12-02
 Scope: local source, manifest, Gradle configuration, local persistence, and notification flow. No production services or user data were accessed.
 
 ## Resolved findings
