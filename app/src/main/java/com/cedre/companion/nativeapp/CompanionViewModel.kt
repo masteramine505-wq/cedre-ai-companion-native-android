@@ -1,6 +1,9 @@
 package com.cedre.companion.nativeapp
 
 import android.app.Application
+import android.net.Uri
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -76,6 +79,48 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     fun notificationPermissionDenied() = viewModelScope.launch {
         withContext(Dispatchers.IO) { database.setSetting("reminders_enabled", "false") }
         refresh("تم حفظ الموعد، لكن الإشعارات غير مفعّلة. يمكنك السماح بها لاحقًا من إعدادات Android.")
+    }
+
+    var backupBusy by mutableStateOf(false)
+        private set
+
+    fun transferBackup(uri: Uri, password: CharArray, restore: Boolean) {
+        if (backupBusy) { password.fill('\u0000'); return }
+        backupBusy = true
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    if (restore) {
+                        val encrypted = resolver.openInputStream(uri)?.use { stream ->
+                            val output = ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = stream.read(buffer)
+                                if (count < 0) break
+                                require(output.size() + count <= BackupCrypto.MAX_FILE)
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        } ?: error("Unreadable backup")
+                        val raw = BackupCrypto.decrypt(encrypted, password)
+                        try { BackupData.restore(database.writableDatabase, raw) } finally { raw.fill(0) }
+                    } else {
+                        val raw = BackupData.snapshot(database.readableDatabase)
+                        val encrypted = try { BackupCrypto.encrypt(raw, password) } finally { raw.fill(0) }
+                        resolver.openOutputStream(uri, "wt")?.use { it.write(encrypted); it.flush() } ?: error("Unwritable backup")
+                    }
+                }
+                refresh(if (restore) "تمت استعادة البيانات بنجاح." else "تم حفظ النسخة الاحتياطية المشفرة.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                refresh(if (restore) "تعذرت الاستعادة. تحقق من كلمة المرور وسلامة الملف وأن مساحة العمل فارغة." else "تعذر إتمام التصدير. تحقق من المساحة وموقع الحفظ.")
+            } finally {
+                password.fill('\u0000')
+                backupBusy = false
+            }
+        }
     }
 
     private fun write(operation: () -> DatabaseResult<*>) = viewModelScope.launch {

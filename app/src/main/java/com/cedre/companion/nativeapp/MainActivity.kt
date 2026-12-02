@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -214,7 +215,46 @@ private enum class Tab(val label: String, val icon: String) {
             },Modifier.fillMaxWidth())
             Text("قد يؤخر Android التنبيه قليلًا لتوفير البطارية؛ لا يستخدم التطبيق إذن المنبّه الدقيق.",color=Muted,fontSize=12.sp)
         }
+        BackupPanel(model)
         Panel{Text("الخصوصية",color=Text,fontWeight=FontWeight.Bold);Text("المهام والأفكار ونقاط التوقف محفوظة محليًا داخل الهاتف. لا توجد مزامنة سحابية في هذه النسخة.",color=Muted);Text("CÈDRE Companion Native · Beta 0.2.0",color=Cedar,fontSize=12.sp)}
+    }
+}
+
+@Composable private fun BackupPanel(model: CompanionViewModel) {
+    var destination by remember { mutableStateOf<Uri?>(null) }
+    var restore by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirmation by remember { mutableStateOf("") }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        restore = false
+        destination = uri
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        restore = true
+        destination = uri
+    }
+    Panel {
+        Text("النسخ الاحتياطي", color = Text, fontWeight = FontWeight.Bold)
+        Text("احفظ المهام والأفكار ونقاط التوقف في ملف مشفر بكلمة مرور. الاستعادة متاحة لمساحة عمل فارغة فقط، ولا تشمل إعدادات التنبيهات.", color = Muted)
+        Button(onClick = { restore = false; export.launch("CEDRE-Companion-${LocalDate.now()}.cedrebackup") }, enabled = !model.backupBusy, modifier = Modifier.fillMaxWidth()) { Text("تصدير نسخة مشفرة") }
+        OutlinedButton(onClick = { restore = true; importPicker.launch(arrayOf("application/octet-stream", "*/*")) }, enabled = !model.backupBusy, modifier = Modifier.fillMaxWidth()) { Text("استعادة نسخة مشفرة") }
+        if (model.backupBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    destination?.let { uri ->
+        fun dismiss() { destination = null; password = ""; confirmation = "" }
+        AlertDialog(
+            onDismissRequest = { dismiss() },
+            title = { Text(if (restore) "استعادة البيانات" else "حماية النسخة الاحتياطية") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (restore) "أدخل كلمة مرور النسخة. لن تُستبدل بيانات موجودة." else "اختر كلمة مرور قوية من 12 حرفًا على الأقل. لا يمكن استعادة الملف دونها. اختر موقعًا خاصًا بك.")
+                    OutlinedTextField(password, { if (it.length <= 128) password = it }, label = { Text("كلمة المرور") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    if (!restore) OutlinedTextField(confirmation, { if (it.length <= 128) confirmation = it }, label = { Text("تأكيد كلمة المرور") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                }
+            },
+            confirmButton = { Button(enabled = password.length >= 12 && (restore || password == confirmation), onClick = { val secret = password.toCharArray(); dismiss(); model.transferBackup(uri, secret, restore) }) { Text(if (restore) "استعادة" else "تشفير وحفظ") } },
+            dismissButton = { TextButton(onClick = { dismiss() }) { Text("إلغاء") } },
+        )
     }
 }
 

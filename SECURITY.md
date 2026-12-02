@@ -4,7 +4,7 @@
 
 CÈDRE Companion Beta 0.2.0 is local-first. It has no account system, cloud backend, analytics SDK, advertising SDK, or AI integration. Tasks, ideas, checkpoints, and reminder preferences are stored in the Android app-private SQLite database.
 
-Automatic Android cloud backup and device-transfer backup are disabled for this beta because the application stores private work context and does not yet provide a reviewed, user-controlled export/restore flow.
+Automatic Android cloud backup and device-transfer backup are disabled for this beta because the application stores private work context. Instead, it uses an explicit, user-controlled encrypted export/restore flow. The app does not provide automatic cloud synchronization.
 
 ## Supported version
 
@@ -23,3 +23,7 @@ Include: affected version, Android version/device, reproducible steps using synt
 - Notification receivers are non-exported and PendingIntents are immutable.
 - No exact-alarm permission is requested.
 - Database encryption is not implemented. Android's app sandbox is the current protection boundary; full device compromise is outside this beta's protection model.
+
+## Encrypted backup format
+
+Version 1 uses AES-256-GCM with a fresh random 96-bit nonce and 128-bit salt, PBKDF2-HMAC-SHA-256 (600,000 iterations), authenticated header and a bounded 8 MiB payload. The password is not saved. Restore validates schema and record values before a single transaction and refuses nonempty workspaces. Backup covers only tasks, ideas and checkpoints. The user chooses a document provider, which may independently sync encrypted bytes. The database itself remains app-private and unencrypted.

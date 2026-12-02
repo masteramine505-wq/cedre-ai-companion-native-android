@@ -38,7 +38,7 @@ Use the APK attached to the GitHub Release matching the source version. The Beta
 ## Data, backup, and notifications
 
 - Core tasks, ideas, and checkpoints stay in the app's private on-device SQLite database. The beta has no account, analytics, cloud backend, or embedded API key.
-- Automatic Android cloud backup and device-transfer backup are **disabled** in Beta 0.2.0. This avoids silently moving private work notes through a backup provider before a reviewed export/restore design exists. Manual export/import is not yet implemented, so keep important information elsewhere as well.
+- Automatic Android cloud backup and device-transfer backup are **disabled** in Beta 0.2.0. This avoids silently moving private work notes through a backup provider before a reviewed export/restore design exists. Manual export/import uses password-encrypted `.cedrebackup` files selected with the Android document picker. Restore only into an empty workspace. The file contains tasks, ideas and checkpoints, including dates and IDs, but not notification settings. Keep the passphrase safe; it cannot be recovered. A cancelled or failed export may leave an empty or incomplete document.
 - Notifications are optional. Android 13+ asks for the notification permission only after you choose to enable reminders. The app does not request exact-alarm permission; Android may defer a reminder to protect battery life.
 - The GitHub screen only opens a validated public profile URL. It stores no token and cannot access private repositories.
 
