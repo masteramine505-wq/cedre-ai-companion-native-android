@@ -69,9 +69,14 @@ private enum class Tab(val label: String, val icon: String) {
     val reload = { tasks=db.tasks(); ideas=db.ideas(); checkpoints=db.checkpoints() }
     Scaffold(
         containerColor=Navy,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar={ CedreHeader() },
         bottomBar={
-            NavigationBar(containerColor=Surface, tonalElevation=0.dp) {
+            NavigationBar(
+                modifier = Modifier.navigationBarsPadding(),
+                containerColor=Surface,
+                tonalElevation=0.dp
+            ) {
                 Tab.entries.forEach { item ->
                     NavigationBarItem(selected=tab==item, onClick={tab=item}, icon={Text(item.icon,fontSize=18.sp)}, label={Text(item.label,fontSize=10.sp)}, colors=NavigationBarItemDefaults.colors(selectedIconColor=Cedar,selectedTextColor=Cedar,indicatorColor=Surface2,unselectedIconColor=Muted,unselectedTextColor=Muted))
                 }
@@ -92,7 +97,15 @@ private enum class Tab(val label: String, val icon: String) {
 }
 
 @Composable private fun CedreHeader() {
-    Row(Modifier.fillMaxWidth().background(Navy).padding(horizontal=18.dp,vertical=12.dp), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Navy)
+            .statusBarsPadding()
+            .padding(horizontal=18.dp, vertical=12.dp),
+        horizontalArrangement=Arrangement.SpaceBetween,
+        verticalAlignment=Alignment.CenterVertically
+    ) {
         Column(horizontalAlignment=Alignment.End) { Text("CÈDRE Companion",color=Text,fontWeight=FontWeight.Bold,fontSize=20.sp); Text("مركز قيادة يومك",color=Muted,fontSize=12.sp) }
         Box(Modifier.size(42.dp).background(Cedar,RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){Text("C",color=Navy,fontWeight=FontWeight.Black,fontSize=22.sp)}
     }
