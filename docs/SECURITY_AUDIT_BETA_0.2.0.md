@@ -32,4 +32,10 @@ Scope: local source, manifest, Gradle configuration, local persistence, and noti
 
 ## Not evidence of production security
 
+### Lint security follow-up
+
+The previous Lint report recorded 0 errors and 22 warnings. The notification permission race, the API 33 permission request guard, and protected broadcast action validation have been addressed in source. Both notification receivers now reject unexpected actions; the alarm receiver additionally requires a matching known reminder code. Neither receiver has been exported, and no permissions were added.
+
+Fresh Lint verification is pending: the Gradle 8.11.1 cache on the SSD failed to create a temporary Kotlin DSL class directory even with Java 21. The alternative internal cache lacked the required distribution and its download timed out. The old report is not evidence that the new changes compile or that the warnings have disappeared. Dependency update notices are not confirmed vulnerability findings; an advisory-based dependency review remains outstanding.
+
 This review is source-level and local-build evidence only. It does not replace a device test, accessibility review, dependency vulnerability scan, or an independent security review before a production distribution.
