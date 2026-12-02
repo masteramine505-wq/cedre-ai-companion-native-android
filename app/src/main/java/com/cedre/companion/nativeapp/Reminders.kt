@@ -28,6 +28,13 @@ object ReminderScheduler {
     private const val OPEN_CODE = 7200
     private const val ACTION_REMINDER = "com.cedre.companion.nativeapp.REMINDER"
 
+    internal fun validatedReminderCode(intent: Intent): Int? {
+        val code = intent.getIntExtra("code", -1)
+        return code.takeIf {
+            (it == ADVANCE_CODE || it == CLOSE_CODE) && intent.action == "$ACTION_REMINDER.$it"
+        }
+    }
+
     fun canPostNotifications(context: Context): Boolean = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     fun ensureChannel(context: Context) {
@@ -91,9 +98,9 @@ object ReminderScheduler {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val code = ReminderScheduler.validatedReminderCode(intent) ?: return
         if (!ReminderScheduler.canPostNotifications(context)) return
         ReminderScheduler.ensureChannel(context)
-        val code = intent.getIntExtra("code", 7100)
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(intent.getStringExtra("title") ?: "CÈDRE Companion")
@@ -115,16 +122,14 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 
 class BootReceiver : BroadcastReceiver() {
-    private val supportedActions = setOf(
-        Intent.ACTION_BOOT_COMPLETED,
-        Intent.ACTION_MY_PACKAGE_REPLACED,
-        Intent.ACTION_TIME_CHANGED,
-        Intent.ACTION_TIMEZONE_CHANGED,
-    )
-
     override fun onReceive(context: Context, intent: Intent) {
         // Only reschedule for the system events declared in the manifest.
-        if (intent.action !in supportedActions) return
-        ReminderScheduler.restoreIfEnabled(context)
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> ReminderScheduler.restoreIfEnabled(context)
+            else -> return
+        }
     }
 }
