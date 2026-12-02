@@ -7,7 +7,7 @@ Scope: local source, manifest, Gradle configuration, local persistence, and noti
 
 | ID | Severity | Evidence | Remediation | Verification |
 | --- | --- | --- | --- | --- |
-| SEC-01 | Medium | `Data.kt` version 1 had an empty `onUpgrade`; future updates could silently skip schema work. | Versioned migration to database v2, indexes, and a unique partial index enforcing one active checkpoint. The migration preserves v1 tables and records. | Clean debug build; migration behavior requires instrumented-device verification. |
+| SEC-01 | Medium | `Data.kt` version 1 had an empty `onUpgrade`; future updates could silently skip schema work. | Versioned migration to database v2, indexes, and a unique partial index enforcing one active checkpoint. The migration preserves v1 tables and records. | Clean debug build and a passing v1→v2 Android-emulator migration test. |
 | SEC-02 | Medium | Task status, priority, tier, duration, and GitHub username were accepted without central validation. | Central typed validation rejects unsupported values, unreasonable durations, and unsafe profile URL input. | 7 local unit tests pass. |
 | SEC-03 | Medium | Old local alarms were not canceled; permission denial was not distinguished from scheduling. | Idempotent cancel-and-replace scheduling, immutable PendingIntents, permission-aware UI feedback, and boot/time/timezone restoration. | Clean debug build and unit schedule parsing tests; real-device delivery remains unverified. |
 | SEC-04 | Medium | `allowBackup=true` could transfer private work data through system backup without a reviewed restore model. | Automatic backup/device transfer disabled; defensive XML rules added and privacy behavior documented. | Manifest compiles in debug build. |

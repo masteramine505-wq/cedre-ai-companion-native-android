@@ -22,7 +22,12 @@ This beta strengthens the local-first foundation without introducing accounts, c
 
 - Clean debug build: passed.
 - Unit tests: 7 passed, 0 failed.
+- Instrumented SQLite migration test: 1 passed on a local Android API 37 emulator.
 - Lint: configured locally and in GitHub Actions; the local lint run did not complete in the available environment and is therefore not claimed as passed.
+
+## Still to validate manually
+
+- Notification delivery, reboot/time-change restoration, and full UI interaction paths on a physical device.
 
 ## Not included
 
