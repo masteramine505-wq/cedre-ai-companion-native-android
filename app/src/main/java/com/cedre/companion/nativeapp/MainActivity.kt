@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -60,13 +61,9 @@ private enum class Tab(val label: String, val icon: String) {
 }
 
 @Composable private fun CompanionApp() {
-    val context = LocalContext.current
-    val db = remember { CompanionDatabase(context) }
+    val model: CompanionViewModel = viewModel()
+    val state = model.state
     var tab by remember { mutableStateOf(Tab.HOME) }
-    var tasks by remember { mutableStateOf(db.tasks()) }
-    var ideas by remember { mutableStateOf(db.ideas()) }
-    var checkpoints by remember { mutableStateOf(db.checkpoints()) }
-    val reload = { tasks=db.tasks(); ideas=db.ideas(); checkpoints=db.checkpoints() }
     Scaffold(
         containerColor=Navy,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -85,13 +82,14 @@ private enum class Tab(val label: String, val icon: String) {
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when(tab) {
-                Tab.HOME -> HomeScreen(tasks, checkpoints.firstOrNull{it.active}, onClose={tab=Tab.CHECKPOINT}, onTasks={tab=Tab.TASKS})
-                Tab.TASKS -> TasksScreen(tasks, db, reload)
-                Tab.IDEAS -> IdeasScreen(ideas, db, reload)
-                Tab.CHECKPOINT -> CheckpointsScreen(checkpoints, db, reload)
+                Tab.HOME -> HomeScreen(state.tasks, state.checkpoints.firstOrNull{it.active}, onClose={tab=Tab.CHECKPOINT}, onTasks={tab=Tab.TASKS})
+                Tab.TASKS -> TasksScreen(state.tasks, model)
+                Tab.IDEAS -> IdeasScreen(state.ideas, model)
+                Tab.CHECKPOINT -> CheckpointsScreen(state.checkpoints, model)
                 Tab.GITHUB -> GithubScreen()
-                Tab.SETTINGS -> SettingsScreen(db)
+                Tab.SETTINGS -> SettingsScreen(state, model)
             }
+            state.message?.let { message -> Snackbar(modifier=Modifier.align(Alignment.BottomCenter).padding(16.dp), action={TextButton(onClick=model::dismissMessage){Text("إخفاء",color=Cedar)}}){Text(message)} }
         }
     }
 }
@@ -136,45 +134,62 @@ private enum class Tab(val label: String, val icon: String) {
 
 @Composable private fun Stat(label:String,value:String,color:Color,modifier:Modifier){Panel(modifier){Text(value,color=color,fontWeight=FontWeight.ExtraBold,fontSize=20.sp);Text(label,color=Muted,fontSize=11.sp)}}
 
-@Composable private fun TasksScreen(tasks:List<WorkTask>,db:CompanionDatabase,reload:()->Unit) {
+@Composable private fun TasksScreen(tasks:List<WorkTask>,model:CompanionViewModel) {
     var add by remember{mutableStateOf(false)}
+    var editing by remember{mutableStateOf<WorkTask?>(null)}
+    var deleteCandidate by remember{mutableStateOf<WorkTask?>(null)}
     Page("المهام","رتّب يومك حول ثلاث أولويات حقيقية") {
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){PrimaryButton("+ مهمة",{add=true},Modifier.weight(1f));GhostButton("نقل غير المنجز للغد",{db.carryIncomplete();reload()},Modifier.weight(1f))}
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){PrimaryButton("+ مهمة",{add=true},Modifier.weight(1f));GhostButton("نقل غير المنجز للغد",model::carryIncomplete,Modifier.weight(1f))}
         if(tasks.isEmpty()) Panel{Text("ابدأ بإضافة مهمة واحدة واضحة.",color=Muted)}
-        tasks.forEach { task -> TaskCard(task,{db.taskStatus(task.id,it);reload()},{db.deleteTask(task.id);reload()}) }
+        tasks.forEach { task -> TaskCard(task,{model.setTaskStatus(task.id,it)},{deleteCandidate=task},{editing=task}) }
     }
-    if(add) AddTaskDialog({add=false}){title,project,category,priority,minutes->db.addTask(title,project,category,priority,minutes);reload();add=false}
+    if(add) AddTaskDialog({add=false}){title,project,category,priority,minutes->model.addTask(title,project,category,priority,minutes);add=false}
+    editing?.let { task -> EditTaskDialog(task,{editing=null}){title,project,category,priority,minutes->model.updateTask(task.id,title,project,category,priority,minutes);editing=null} }
+    deleteCandidate?.let { task -> ConfirmDeleteDialog("حذف المهمة؟","سيُحذف «${task.title}» من هذا الجهاز.",{deleteCandidate=null}){model.deleteTask(task.id);deleteCandidate=null} }
 }
 
-@Composable private fun TaskCard(task:WorkTask,onStatus:(String)->Unit,onDelete:()->Unit){Panel{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(task.title,color=if(task.status=="done") Muted else Text,fontWeight=FontWeight.Bold);Text(listOf(task.project,task.category,"${task.minutes} د").filter{it.isNotBlank()}.joinToString(" · "),color=Muted,fontSize=12.sp)};Text(when(task.priority){"urgent"->"عاجلة";"important"->"مهمة";else->"عادية"},color=if(task.priority=="urgent")Danger else Amber,fontSize=12.sp)};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){if(task.status!="done") GhostButton("بدء",{onStatus("in_progress")},Modifier.weight(1f));PrimaryButton(if(task.status=="done")"إعادة فتح" else "إكمال",{onStatus(if(task.status=="done")"pending" else "done")},Modifier.weight(1f));TextButton(onClick=onDelete){Text("حذف",color=Danger)}}}}
+@Composable private fun TaskCard(task:WorkTask,onStatus:(String)->Unit,onDelete:()->Unit,onEdit:()->Unit){Panel{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(task.title,color=if(task.status=="done") Muted else Text,fontWeight=FontWeight.Bold);Text(listOf(task.project,task.category,"${task.minutes} د").filter{it.isNotBlank()}.joinToString(" · "),color=Muted,fontSize=12.sp)};Text(when(task.priority){"urgent"->"عاجلة";"important"->"مهمة";else->"عادية"},color=if(task.priority=="urgent")Danger else Amber,fontSize=12.sp)};Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){if(task.status!="done") GhostButton("بدء",{onStatus("in_progress")},Modifier.weight(1f));PrimaryButton(if(task.status=="done")"إعادة فتح" else "إكمال",{onStatus(if(task.status=="done")"pending" else "done")},Modifier.weight(1f));TextButton(onClick=onEdit){Text("تعديل",color=Cedar)};TextButton(onClick=onDelete){Text("حذف",color=Danger)}}}}
 
 @Composable private fun AddTaskDialog(close:()->Unit,save:(String,String,String,String,Int)->Unit){var title by remember{mutableStateOf("")};var project by remember{mutableStateOf("")};var category by remember{mutableStateOf("برمجة")};var priority by remember{mutableStateOf("normal")};var minutes by remember{mutableStateOf("30")};FormDialog("مهمة جديدة",close,{save(title.trim(),project.trim(),category,priority,minutes.toIntOrNull()?:30)},title.isNotBlank()){Field("عنوان المهمة",title){title=it};Field("المشروع",project){project=it};Text("التصنيف",color=Muted);ChoiceRow(listOf("برمجة","بحث","إدارة","تعلم","مراسلات","شخصية"),category){category=it};Text("الأولوية",color=Muted);ChoiceRow(listOf("urgent","important","normal"),priority){priority=it};Field("الوقت المتوقع بالدقائق",minutes){minutes=it}}}
+@Composable private fun EditTaskDialog(task:WorkTask,close:()->Unit,save:(String,String,String,String,Int)->Unit){var title by remember{mutableStateOf(task.title)};var project by remember{mutableStateOf(task.project)};var category by remember{mutableStateOf(task.category)};var priority by remember{mutableStateOf(task.priority)};var minutes by remember{mutableStateOf(task.minutes.toString())};FormDialog("تعديل المهمة",close,{save(title.trim(),project.trim(),category,priority,minutes.toIntOrNull()?:-1)},title.isNotBlank()){Field("عنوان المهمة",title){title=it};Field("المشروع",project){project=it};Text("التصنيف",color=Muted);ChoiceRow(TASK_CATEGORIES.toList(),category){category=it};Text("الأولوية",color=Muted);ChoiceRow(TASK_PRIORITIES.toList(),priority){priority=it};Field("الوقت المتوقع بالدقائق",minutes){minutes=it}}}
 
-@Composable private fun IdeasScreen(ideas:List<Idea>,db:CompanionDatabase,reload:()->Unit){var add by remember{mutableStateOf(false)};Page("بنك الأفكار","الفكرة ليست مهمة حتى تقرر تحويلها"){PrimaryButton("+ حفظ فكرة",{add=true},Modifier.fillMaxWidth());if(ideas.isEmpty())Panel{Text("مساحة هادئة للأفكار دون موعد تنفيذ.",color=Muted)};ideas.forEach{idea->Panel{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(idea.title,color=Text,fontWeight=FontWeight.Bold);if(idea.details.isNotBlank())Text(idea.details,color=Muted);if(idea.project.isNotBlank())Text(idea.project,color=Cedar,fontSize=12.sp)};Text(idea.tier,color=if(idea.tier=="P0")Danger else Amber,fontWeight=FontWeight.Bold)};TextButton(onClick={db.deleteIdea(idea.id);reload()}){Text("حذف",color=Danger)}}}};if(add)AddIdeaDialog({add=false}){a,b,c,d->db.addIdea(a,b,c,d);reload();add=false}}
+@Composable private fun IdeasScreen(ideas:List<Idea>,model:CompanionViewModel){var add by remember{mutableStateOf(false)};var editing by remember{mutableStateOf<Idea?>(null)};var deleteCandidate by remember{mutableStateOf<Idea?>(null)};Page("بنك الأفكار","الفكرة ليست مهمة حتى تقرر تحويلها"){PrimaryButton("+ حفظ فكرة",{add=true},Modifier.fillMaxWidth());if(ideas.isEmpty())Panel{Text("مساحة هادئة للأفكار دون موعد تنفيذ.",color=Muted)};ideas.forEach{idea->Panel{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Column(Modifier.weight(1f)){Text(idea.title,color=Text,fontWeight=FontWeight.Bold);if(idea.details.isNotBlank())Text(idea.details,color=Muted);if(idea.project.isNotBlank())Text(idea.project,color=Cedar,fontSize=12.sp)};Text(idea.tier,color=if(idea.tier=="P0")Danger else Amber,fontWeight=FontWeight.Bold)};Row{TextButton(onClick={editing=idea}){Text("تعديل",color=Cedar)};TextButton(onClick={deleteCandidate=idea}){Text("حذف",color=Danger)}}}}};if(add)AddIdeaDialog({add=false}){a,b,c,d->model.addIdea(a,b,c,d);add=false};editing?.let{idea->EditIdeaDialog(idea,{editing=null}){a,b,c,d->model.updateIdea(idea.id,a,b,c,d);editing=null}};deleteCandidate?.let{idea->ConfirmDeleteDialog("حذف الفكرة؟","سيُحذف «${idea.title}» من هذا الجهاز.",{deleteCandidate=null}){model.deleteIdea(idea.id);deleteCandidate=null}}}
 
 @Composable private fun AddIdeaDialog(close:()->Unit,save:(String,String,String,String)->Unit){var title by remember{mutableStateOf("")};var details by remember{mutableStateOf("")};var project by remember{mutableStateOf("")};var tier by remember{mutableStateOf("P2")};FormDialog("فكرة جديدة",close,{save(title.trim(),details.trim(),project.trim(),tier)},title.isNotBlank()){Field("عنوان الفكرة",title){title=it};Field("لماذا تستحق الحفظ؟",details,true){details=it};Field("المشروع المرتبط",project){project=it};ChoiceRow(listOf("P0","P1","P2","Archive"),tier){tier=it}}}
+@Composable private fun EditIdeaDialog(idea:Idea,close:()->Unit,save:(String,String,String,String)->Unit){var title by remember{mutableStateOf(idea.title)};var details by remember{mutableStateOf(idea.details)};var project by remember{mutableStateOf(idea.project)};var tier by remember{mutableStateOf(idea.tier)};FormDialog("تعديل الفكرة",close,{save(title.trim(),details.trim(),project.trim(),tier)},title.isNotBlank()){Field("عنوان الفكرة",title){title=it};Field("لماذا تستحق الحفظ؟",details,true){details=it};Field("المشروع المرتبط",project){project=it};ChoiceRow(IDEA_TIERS.toList(),tier){tier=it}}}
 
-@Composable private fun CheckpointsScreen(items:List<Checkpoint>,db:CompanionDatabase,reload:()->Unit){var add by remember{mutableStateOf(false)};Page("نقطة التوقف","احفظ السياق ثم أغلق العمل براحة"){PrimaryButton("+ حفظ نقطة توقف",{add=true},Modifier.fillMaxWidth());if(items.isEmpty())Panel{Text("لا توجد نقطة توقف. أنشئ واحدة قبل مغادرة مشروعك.",color=Muted)};items.forEach{c->Panel{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(c.project,color=Text,fontWeight=FontWeight.Bold,fontSize=18.sp);Text(if(c.active)"نشطة" else "مستأنفة",color=if(c.active)Cedar else Muted)};Detail("آخر إنجاز",c.achievement);Detail("أين توقفت",c.stoppedAt);Detail("المشكلة",c.problem);Detail("الخطوة التالية",c.nextStep);if(c.active)PrimaryButton("استأنفت العمل",{db.resumeCheckpoint(c.id);reload()},Modifier.fillMaxWidth())}}};if(add)AddCheckpointDialog({add=false}){a,b,c,d,e->db.addCheckpoint(a,b,c,d,e);reload();add=false}}
+@Composable private fun CheckpointsScreen(items:List<Checkpoint>,model:CompanionViewModel){var add by remember{mutableStateOf(false)};Page("نقطة التوقف","احفظ السياق ثم أغلق العمل براحة"){PrimaryButton("+ حفظ نقطة توقف",{add=true},Modifier.fillMaxWidth());if(items.isEmpty())Panel{Text("لا توجد نقطة توقف. أنشئ واحدة قبل مغادرة مشروعك.",color=Muted)};items.forEach{c->Panel{Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(c.project,color=Text,fontWeight=FontWeight.Bold,fontSize=18.sp);Text(if(c.active)"نشطة" else "مستأنفة",color=if(c.active)Cedar else Muted)};Detail("آخر إنجاز",c.achievement);Detail("أين توقفت",c.stoppedAt);Detail("المشكلة",c.problem);Detail("الخطوة التالية",c.nextStep);if(c.active)PrimaryButton("استأنفت العمل",{model.resumeCheckpoint(c.id)},Modifier.fillMaxWidth())}}};if(add)AddCheckpointDialog({add=false}){a,b,c,d,e->model.addCheckpoint(a,b,c,d,e);add=false}}
 
 @Composable private fun Detail(label:String,value:String){if(value.isNotBlank()){Text(label,color=Cedar,fontSize=12.sp);Text(value,color=Text)}}
 @Composable private fun AddCheckpointDialog(close:()->Unit,save:(String,String,String,String,String)->Unit){var project by remember{mutableStateOf("")};var achievement by remember{mutableStateOf("")};var stop by remember{mutableStateOf("")};var problem by remember{mutableStateOf("")};var next by remember{mutableStateOf("")};FormDialog("نقطة توقف",close,{save(project.trim(),achievement.trim(),stop.trim(),problem.trim(),next.trim())},project.isNotBlank()&&next.isNotBlank()){Field("المشروع",project){project=it};Field("آخر إنجاز",achievement,true){achievement=it};Field("أين توقفت؟",stop,true){stop=it};Field("المشكلة الحالية",problem,true){problem=it};Field("أول خطوة عند العودة",next,true){next=it}}}
 
-@Composable private fun GithubScreen(){val context=LocalContext.current;var username by remember{mutableStateOf("")};Page("GitHub Monitor","نسخة القراءة الآمنة"){Panel{Text("هذه النسخة لا تطلب رمزًا سريًا ولا تملك صلاحية تعديل مستودعاتك.",color=Text);Text("أدخل اسم المستخدم لفتح ملفه ومستودعاته العامة. المستودعات الخاصة ستُربط لاحقًا عبر OAuth للقراءة فقط.",color=Muted);Field("اسم مستخدم GitHub",username){username=it};PrimaryButton("فتح المستودعات العامة",{if(username.isNotBlank())context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/${username.trim()}?tab=repositories")))},Modifier.fillMaxWidth())};Panel{Text("حدود أمنية مقصودة",color=Amber,fontWeight=FontWeight.Bold);Text("لا كلمات مرور، لا Personal Access Token داخل التطبيق، ولا صلاحيات كتابة أو حذف.",color=Muted)}}}
+@Composable private fun GithubScreen(){
+    val context=LocalContext.current;var username by remember{mutableStateOf("")};val valid=GitHubUsername.isValid(username)
+    Page("GitHub Monitor","نسخة القراءة الآمنة"){
+        Panel{
+            Text("هذه النسخة لا تطلب رمزًا سريًا ولا تملك صلاحية تعديل مستودعاتك.",color=Text)
+            Text("أدخل اسم المستخدم لفتح ملفه ومستودعاته العامة. المستودعات الخاصة ستُربط لاحقًا عبر OAuth للقراءة فقط.",color=Muted)
+            Field("اسم مستخدم GitHub",username){username=it}
+            if(username.isNotBlank()&&!valid)Text("أدخل اسم مستخدم GitHub صالحًا فقط.",color=Danger,fontSize=12.sp)
+            Button(enabled=valid,onClick={
+                val uri=Uri.Builder().scheme("https").authority("github.com").appendPath(username.trim()).appendQueryParameter("tab","repositories").build()
+                context.startActivity(Intent(Intent.ACTION_VIEW,uri))
+            },modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(13.dp),colors=ButtonDefaults.buttonColors(containerColor=Cedar,contentColor=Navy)){Text("فتح المستودعات العامة",fontWeight=FontWeight.Bold)}
+        }
+        Panel{Text("حدود أمنية مقصودة",color=Amber,fontWeight=FontWeight.Bold);Text("لا كلمات مرور، لا Personal Access Token داخل التطبيق، ولا صلاحيات كتابة أو حذف.",color=Muted)}
+    }
+}
 
-@Composable private fun SettingsScreen(db:CompanionDatabase){
-    val context=LocalContext.current
-    var end by remember{mutableStateOf(db.getSetting("work_end","15:30"))}
-    var before by remember{mutableStateOf(db.getSetting("remind_before","15"))}
-    var feedback by remember{mutableStateOf<String?>(null)}
+@Composable private fun SettingsScreen(state:CompanionUiState,model:CompanionViewModel){
+    var end by remember(state.workEnd){mutableStateOf(state.workEnd)}
+    var before by remember(state.remindBefore){mutableStateOf(state.remindBefore)}
     var pendingSchedule by remember{mutableStateOf<WorkSchedule?>(null)}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted ->
         val schedule = pendingSchedule
         if (granted && schedule != null) {
-            db.setSetting("reminders_enabled","true")
-            feedback = if (ReminderScheduler.schedule(context,schedule) is ReminderScheduleResult.Scheduled) "تم حفظ الموعد وتفعيل التذكيرات المحلية." else "حُفظ الموعد، لكن Android لم يسمح بالإشعارات."
+            model.enableRemindersAfterPermission(schedule)
         } else {
-            db.setSetting("reminders_enabled","false")
-            feedback = "تم حفظ الموعد، لكن الإشعارات غير مفعّلة. يمكنك السماح بها لاحقًا من إعدادات Android."
+            model.notificationPermissionDenied()
         }
         pendingSchedule = null
     }
@@ -183,12 +198,10 @@ private enum class Tab(val label: String, val icon: String) {
             Field("نهاية الدوام (HH:mm)",end){end=it};Field("التذكير قبلها بالدقائق",before){before=it}
             PrimaryButton("حفظ وتفعيل التنبيهات",{
                 WorkSchedule.parse(end,before).onSuccess { schedule ->
-                    db.setSetting("work_end",schedule.serializedTime);db.setSetting("remind_before",schedule.beforeMinutes.toString())
-                    if(Build.VERSION.SDK_INT>=33 && !ReminderScheduler.canPostNotifications(context)) { pendingSchedule=schedule; permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                    else { db.setSetting("reminders_enabled","true"); feedback = if(ReminderScheduler.schedule(context,schedule) is ReminderScheduleResult.Scheduled) "تم حفظ الموعد وتفعيل التذكيرات المحلية." else "حُفظ الموعد، لكن Android لم يسمح بالإشعارات." }
-                }.onFailure { feedback=it.message ?: "تحقق من وقت نهاية الدوام." }
+                    model.saveSchedule(schedule) { result -> if(result is ReminderScheduleResult.NotificationPermissionRequired) { pendingSchedule=schedule; permission.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+                }
             },Modifier.fillMaxWidth())
-            feedback?.let { Text(it,color=if(it.startsWith("تم")) Cedar else Amber) }
+            Text("قد يؤخر Android التنبيه قليلًا لتوفير البطارية؛ لا يستخدم التطبيق إذن المنبّه الدقيق.",color=Muted,fontSize=12.sp)
         }
         Panel{Text("الخصوصية",color=Text,fontWeight=FontWeight.Bold);Text("المهام والأفكار ونقاط التوقف محفوظة محليًا داخل الهاتف. لا توجد مزامنة سحابية في هذه النسخة.",color=Muted);Text("CÈDRE Companion Native · Beta 0.2.0",color=Cedar,fontSize=12.sp)}
     }
@@ -197,3 +210,4 @@ private enum class Tab(val label: String, val icon: String) {
 @Composable private fun Field(label:String,value:String,multiline:Boolean=false,onChange:(String)->Unit){OutlinedTextField(value,onChange,Modifier.fillMaxWidth(),label={Text(label)},minLines=if(multiline)3 else 1,maxLines=if(multiline)6 else 1,colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Cedar,unfocusedBorderColor=Border,focusedTextColor=Text,unfocusedTextColor=Text,focusedLabelColor=Cedar,unfocusedLabelColor=Muted),shape=RoundedCornerShape(13.dp))}
 @Composable private fun ChoiceRow(values:List<String>,selected:String,onSelect:(String)->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){values.forEach{v->FilterChip(selected=selected==v,onClick={onSelect(v)},label={Text(v,fontSize=11.sp)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Cedar,selectedLabelColor=Navy),border=FilterChipDefaults.filterChipBorder(enabled=true,selected=selected==v,borderColor=Border,selectedBorderColor=Cedar))}}}
 @Composable private fun FormDialog(title:String,close:()->Unit,save:()->Unit,enabled:Boolean,content:@Composable ColumnScope.()->Unit){AlertDialog(onDismissRequest=close,title={Text(title,color=Text)},text={Column(Modifier.fillMaxWidth().heightIn(max=520.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)},confirmButton={Button(onClick=save,enabled=enabled,colors=ButtonDefaults.buttonColors(containerColor=Cedar,contentColor=Navy)){Text("حفظ")}},dismissButton={TextButton(onClick=close){Text("إلغاء",color=Muted)}},containerColor=Surface)}
+@Composable private fun ConfirmDeleteDialog(title:String,body:String,close:()->Unit,confirm:()->Unit){AlertDialog(onDismissRequest=close,title={Text(title,color=Text)},text={Text(body,color=Muted)},confirmButton={Button(onClick=confirm,colors=ButtonDefaults.buttonColors(containerColor=Danger,contentColor=Navy)){Text("حذف")}},dismissButton={TextButton(onClick=close){Text("إلغاء",color=Muted)}},containerColor=Surface)}
