@@ -15,53 +15,100 @@ import androidx.core.app.NotificationManagerCompat
 import java.time.LocalDateTime
 import java.time.ZoneId
 
+sealed interface ReminderScheduleResult {
+    data object Scheduled : ReminderScheduleResult
+    data object NotificationPermissionRequired : ReminderScheduleResult
+}
+
+/** Inexact, battery-respecting local reminders. Android may defer delivery under system load. */
 object ReminderScheduler {
     const val CHANNEL = "work_close"
+    private const val ADVANCE_CODE = 7100
+    private const val CLOSE_CODE = 7101
+    private const val OPEN_CODE = 7200
+    private const val ACTION_REMINDER = "com.cedre.companion.nativeapp.REMINDER"
+
+    fun canPostNotifications(context: Context): Boolean = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     fun ensureChannel(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "إغلاق الدوام", NotificationManager.IMPORTANCE_HIGH))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, "إغلاق الدوام", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "تذكيرات محلية لمراجعة نهاية الدوام"
+                },
+            )
+        }
     }
-    fun schedule(context: Context, hour: Int, minute: Int, beforeMinutes: Int) {
+
+    fun schedule(context: Context, workSchedule: WorkSchedule): ReminderScheduleResult {
+        cancel(context)
+        if (!canPostNotifications(context)) return ReminderScheduleResult.NotificationPermissionRequired
         ensureChannel(context)
-        scheduleOne(context, 7101, hour, minute, 0, "انتهى وقت العمل", "احفظ نقطة التوقف وأغلق بيئة العمل. ستجد مهامك غدًا.")
-        scheduleOne(context, 7100, hour, minute, beforeMinutes, "اقترب موعد الإغلاق", "بقيت $beforeMinutes دقيقة. دوّن أين توقفت وما أول خطوة عند العودة.")
+        scheduleOne(context, CLOSE_CODE, workSchedule, 0, "انتهى وقت العمل", "احفظ نقطة التوقف وأغلق بيئة العمل. ستجد مهامك غدًا.")
+        if (workSchedule.beforeMinutes > 0) {
+            scheduleOne(context, ADVANCE_CODE, workSchedule, workSchedule.beforeMinutes, "اقترب موعد الإغلاق", "بقيت ${workSchedule.beforeMinutes} دقيقة. دوّن أين توقفت وما أول خطوة عند العودة.")
+        }
+        return ReminderScheduleResult.Scheduled
     }
-    private fun scheduleOne(context: Context, code: Int, hour: Int, minute: Int, subtract: Int, title: String, body: String) {
-        var target = LocalDateTime.now().withHour(hour).withMinute(minute).withSecond(0).withNano(0).minusMinutes(subtract.toLong())
-        if (!target.isAfter(LocalDateTime.now())) target = target.plusDays(1)
-        val intent = Intent(context, ReminderReceiver::class.java).putExtra("title", title).putExtra("body", body).putExtra("code", code)
-        val pending = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    fun cancel(context: Context) {
         val alarm = context.getSystemService(AlarmManager::class.java)
-        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pending)
+        listOf(ADVANCE_CODE, CLOSE_CODE).forEach { code ->
+            val pending = reminderPendingIntent(context, code, PendingIntent.FLAG_NO_CREATE)
+            if (pending != null) { alarm.cancel(pending); pending.cancel() }
+        }
     }
+
+    private fun scheduleOne(context: Context, code: Int, schedule: WorkSchedule, subtract: Int, title: String, body: String) {
+        var target = LocalDateTime.now().withHour(schedule.hour).withMinute(schedule.minute).withSecond(0).withNano(0).minusMinutes(subtract.toLong())
+        if (!target.isAfter(LocalDateTime.now())) target = target.plusDays(1)
+        val intent = Intent(context, ReminderReceiver::class.java)
+            .setAction("$ACTION_REMINDER.$code")
+            .setPackage(context.packageName)
+            .putExtra("title", title).putExtra("body", body).putExtra("code", code)
+        val pending = PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // setAndAllowWhileIdle is intentionally inexact; no SCHEDULE_EXACT_ALARM permission is requested.
+        context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pending)
+    }
+
+    private fun reminderPendingIntent(context: Context, code: Int, flags: Int): PendingIntent? = PendingIntent.getBroadcast(
+        context, code, Intent(context, ReminderReceiver::class.java).setAction("$ACTION_REMINDER.$code").setPackage(context.packageName), flags or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    fun restoreIfEnabled(context: Context) {
+        val database = CompanionDatabase(context)
+        if (database.getSetting("reminders_enabled", "false") != "true") return
+        val schedule = WorkSchedule.parse(database.getSetting("work_end", "15:30"), database.getSetting("remind_before", "15")).getOrNull() ?: return
+        schedule(context, schedule)
+    }
+
+    fun openPendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, OPEN_CODE, Intent(context, MainActivity::class.java).setAction("com.cedre.companion.nativeapp.OPEN_REMINDER"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!ReminderScheduler.canPostNotifications(context)) return
         ReminderScheduler.ensureChannel(context)
-        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val code = intent.getIntExtra("code", 7100)
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(intent.getStringExtra("title") ?: "CÈDRE Companion")
             .setContentText(intent.getStringExtra("body") ?: "راجع يوم عملك")
-            .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
-        NotificationManagerCompat.from(context).notify(intent.getIntExtra("code", 7100), notification)
-        val db = CompanionDatabase(context)
-        val parts = db.getSetting("work_end", "15:30").split(":")
-        ReminderScheduler.schedule(
-            context,
-            parts.getOrNull(0)?.toIntOrNull() ?: 15,
-            parts.getOrNull(1)?.toIntOrNull() ?: 30,
-            db.getSetting("remind_before", "15").toIntOrNull() ?: 15,
-        )
+            .setContentIntent(ReminderScheduler.openPendingIntent(context))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        NotificationManagerCompat.from(context).notify(code, notification)
+        // Recalculate with the current timezone and wall clock after every delivery.
+        ReminderScheduler.restoreIfEnabled(context)
     }
 }
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val db = CompanionDatabase(context)
-        val parts = db.getSetting("work_end", "15:30").split(":")
-        ReminderScheduler.schedule(context, parts.getOrNull(0)?.toIntOrNull() ?: 15, parts.getOrNull(1)?.toIntOrNull() ?: 30, db.getSetting("remind_before", "15").toIntOrNull() ?: 15)
+        // Also receives time/timezone/package-replaced broadcasts declared in the manifest.
+        ReminderScheduler.restoreIfEnabled(context)
     }
 }

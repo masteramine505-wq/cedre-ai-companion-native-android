@@ -161,7 +161,38 @@ private enum class Tab(val label: String, val icon: String) {
 
 @Composable private fun GithubScreen(){val context=LocalContext.current;var username by remember{mutableStateOf("")};Page("GitHub Monitor","نسخة القراءة الآمنة"){Panel{Text("هذه النسخة لا تطلب رمزًا سريًا ولا تملك صلاحية تعديل مستودعاتك.",color=Text);Text("أدخل اسم المستخدم لفتح ملفه ومستودعاته العامة. المستودعات الخاصة ستُربط لاحقًا عبر OAuth للقراءة فقط.",color=Muted);Field("اسم مستخدم GitHub",username){username=it};PrimaryButton("فتح المستودعات العامة",{if(username.isNotBlank())context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/${username.trim()}?tab=repositories")))},Modifier.fillMaxWidth())};Panel{Text("حدود أمنية مقصودة",color=Amber,fontWeight=FontWeight.Bold);Text("لا كلمات مرور، لا Personal Access Token داخل التطبيق، ولا صلاحيات كتابة أو حذف.",color=Muted)}}}
 
-@Composable private fun SettingsScreen(db:CompanionDatabase){val context=LocalContext.current;var end by remember{mutableStateOf(db.getSetting("work_end","15:30"))};var before by remember{mutableStateOf(db.getSetting("remind_before","15"))};var saved by remember{mutableStateOf(false)};val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){};Page("الإعدادات","حدّد وقت الإغلاق واحمِ وقت الراحة"){Panel{Field("نهاية الدوام (HH:mm)",end){end=it};Field("التذكير قبلها بالدقائق",before){before=it};PrimaryButton("حفظ وتفعيل التنبيهات",{val t=runCatching{LocalTime.parse(end)}.getOrElse{LocalTime.of(15,30)};val b=before.toIntOrNull()?.coerceIn(0,120)?:15;db.setSetting("work_end",t.toString());db.setSetting("remind_before",b.toString());ReminderScheduler.schedule(context,t.hour,t.minute,b);if(Build.VERSION.SDK_INT>=33)permission.launch(Manifest.permission.POST_NOTIFICATIONS);saved=true},Modifier.fillMaxWidth());if(saved)Text("تم حفظ الموعد وجدولة التنبيهات.",color=Cedar)};Panel{Text("الخصوصية",color=Text,fontWeight=FontWeight.Bold);Text("المهام والأفكار ونقاط التوقف محفوظة محليًا داخل الهاتف. لا توجد مزامنة سحابية في هذه النسخة.",color=Muted);Text("CÈDRE Companion Native · Beta 0.1.0",color=Cedar,fontSize=12.sp)}}}
+@Composable private fun SettingsScreen(db:CompanionDatabase){
+    val context=LocalContext.current
+    var end by remember{mutableStateOf(db.getSetting("work_end","15:30"))}
+    var before by remember{mutableStateOf(db.getSetting("remind_before","15"))}
+    var feedback by remember{mutableStateOf<String?>(null)}
+    var pendingSchedule by remember{mutableStateOf<WorkSchedule?>(null)}
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ granted ->
+        val schedule = pendingSchedule
+        if (granted && schedule != null) {
+            db.setSetting("reminders_enabled","true")
+            feedback = if (ReminderScheduler.schedule(context,schedule) is ReminderScheduleResult.Scheduled) "تم حفظ الموعد وتفعيل التذكيرات المحلية." else "حُفظ الموعد، لكن Android لم يسمح بالإشعارات."
+        } else {
+            db.setSetting("reminders_enabled","false")
+            feedback = "تم حفظ الموعد، لكن الإشعارات غير مفعّلة. يمكنك السماح بها لاحقًا من إعدادات Android."
+        }
+        pendingSchedule = null
+    }
+    Page("الإعدادات","حدّد وقت الإغلاق واحمِ وقت الراحة"){
+        Panel{
+            Field("نهاية الدوام (HH:mm)",end){end=it};Field("التذكير قبلها بالدقائق",before){before=it}
+            PrimaryButton("حفظ وتفعيل التنبيهات",{
+                WorkSchedule.parse(end,before).onSuccess { schedule ->
+                    db.setSetting("work_end",schedule.serializedTime);db.setSetting("remind_before",schedule.beforeMinutes.toString())
+                    if(Build.VERSION.SDK_INT>=33 && !ReminderScheduler.canPostNotifications(context)) { pendingSchedule=schedule; permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    else { db.setSetting("reminders_enabled","true"); feedback = if(ReminderScheduler.schedule(context,schedule) is ReminderScheduleResult.Scheduled) "تم حفظ الموعد وتفعيل التذكيرات المحلية." else "حُفظ الموعد، لكن Android لم يسمح بالإشعارات." }
+                }.onFailure { feedback=it.message ?: "تحقق من وقت نهاية الدوام." }
+            },Modifier.fillMaxWidth())
+            feedback?.let { Text(it,color=if(it.startsWith("تم")) Cedar else Amber) }
+        }
+        Panel{Text("الخصوصية",color=Text,fontWeight=FontWeight.Bold);Text("المهام والأفكار ونقاط التوقف محفوظة محليًا داخل الهاتف. لا توجد مزامنة سحابية في هذه النسخة.",color=Muted);Text("CÈDRE Companion Native · Beta 0.2.0",color=Cedar,fontSize=12.sp)}
+    }
+}
 
 @Composable private fun Field(label:String,value:String,multiline:Boolean=false,onChange:(String)->Unit){OutlinedTextField(value,onChange,Modifier.fillMaxWidth(),label={Text(label)},minLines=if(multiline)3 else 1,maxLines=if(multiline)6 else 1,colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Cedar,unfocusedBorderColor=Border,focusedTextColor=Text,unfocusedTextColor=Text,focusedLabelColor=Cedar,unfocusedLabelColor=Muted),shape=RoundedCornerShape(13.dp))}
 @Composable private fun ChoiceRow(values:List<String>,selected:String,onSelect:(String)->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){values.forEach{v->FilterChip(selected=selected==v,onClick={onSelect(v)},label={Text(v,fontSize=11.sp)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Cedar,selectedLabelColor=Navy),border=FilterChipDefaults.filterChipBorder(enabled=true,selected=selected==v,borderColor=Border,selectedBorderColor=Cedar))}}}
