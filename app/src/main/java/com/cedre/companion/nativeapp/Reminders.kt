@@ -102,7 +102,13 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        NotificationManagerCompat.from(context).notify(code, notification)
+        try {
+            NotificationManagerCompat.from(context).notify(code, notification)
+        } catch (_: SecurityException) {
+            // Notification permission may be revoked after the check and before notify().
+            CompanionDatabase(context).setSetting("reminders_enabled", "false")
+            return
+        }
         // Recalculate with the current timezone and wall clock after every delivery.
         ReminderScheduler.restoreIfEnabled(context)
     }
