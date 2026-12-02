@@ -4,10 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// HIKSEMI uses a filesystem that emits AppleDouble `._*` files. Android's
-// resource parser treats those as resources, so transient build output lives
-// on the internal temporary volume; source and final deliverables stay on SSD.
-layout.buildDirectory.set(file("/private/tmp/cedre-companion-native-build/app"))
+// HIKSEMI can emit AppleDouble `._*` files. Set CEDRE_BUILD_DIR when building
+// from that SSD; CI and ordinary clones keep Gradle's portable app/build path.
+providers.environmentVariable("CEDRE_BUILD_DIR").orNull?.let { layout.buildDirectory.set(file(it)) }
 
 android {
     namespace = "com.cedre.companion.nativeapp"

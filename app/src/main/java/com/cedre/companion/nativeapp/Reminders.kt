@@ -79,7 +79,9 @@ object ReminderScheduler {
         val database = CompanionDatabase(context)
         if (database.getSetting("reminders_enabled", "false") != "true") return
         val schedule = WorkSchedule.parse(database.getSetting("work_end", "15:30"), database.getSetting("remind_before", "15")).getOrNull() ?: return
-        schedule(context, schedule)
+        if (schedule(context, schedule) is ReminderScheduleResult.NotificationPermissionRequired) {
+            database.setSetting("reminders_enabled", "false")
+        }
     }
 
     fun openPendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
