@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -217,6 +219,25 @@ private enum class Tab(val label: String, val icon: String) {
 }
 
 @Composable private fun Field(label:String,value:String,multiline:Boolean=false,onChange:(String)->Unit){OutlinedTextField(value,onChange,Modifier.fillMaxWidth(),label={Text(label)},minLines=if(multiline)3 else 1,maxLines=if(multiline)6 else 1,colors=OutlinedTextFieldDefaults.colors(focusedBorderColor=Cedar,unfocusedBorderColor=Border,focusedTextColor=Text,unfocusedTextColor=Text,focusedLabelColor=Cedar,unfocusedLabelColor=Muted),shape=RoundedCornerShape(13.dp))}
-@Composable private fun ChoiceRow(values:List<String>,selected:String,onSelect:(String)->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){values.forEach{v->FilterChip(selected=selected==v,onClick={onSelect(v)},label={Text(v,fontSize=11.sp)},colors=FilterChipDefaults.filterChipColors(selectedContainerColor=Cedar,selectedLabelColor=Navy),border=FilterChipDefaults.filterChipBorder(enabled=true,selected=selected==v,borderColor=Border,selectedBorderColor=Cedar))}}}
-@Composable private fun FormDialog(title:String,close:()->Unit,save:()->Unit,enabled:Boolean,content:@Composable ColumnScope.()->Unit){AlertDialog(onDismissRequest=close,title={Text(title,color=Text)},text={Column(Modifier.fillMaxWidth().heightIn(max=520.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)},confirmButton={Button(onClick=save,enabled=enabled,colors=ButtonDefaults.buttonColors(containerColor=Cedar,contentColor=Navy)){Text("حفظ")}},dismissButton={TextButton(onClick=close){Text("إلغاء",color=Muted)}},containerColor=Surface)}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun ChoiceRow(values: List<String>, selected: String, onSelect: (String) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        values.forEach { value ->
+            val label = when (value) {
+                "urgent" -> "عاجلة"
+                "important" -> "مهمة"
+                "normal" -> "عادية"
+                else -> value
+            }
+            FilterChip(
+                selected = selected == value,
+                onClick = { onSelect(value) },
+                label = { Text(label, fontSize = 11.sp) },
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Cedar, selectedLabelColor = Navy),
+                border = FilterChipDefaults.filterChipBorder(enabled = true, selected = selected == value, borderColor = Border, selectedBorderColor = Cedar),
+            )
+        }
+    }
+}
+@Composable private fun FormDialog(title:String,close:()->Unit,save:()->Unit,enabled:Boolean,content:@Composable ColumnScope.()->Unit){AlertDialog(onDismissRequest=close,title={Text(title,color=Text)},text={Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)},confirmButton={Button(onClick=save,enabled=enabled,colors=ButtonDefaults.buttonColors(containerColor=Cedar,contentColor=Navy)){Text("حفظ")}},dismissButton={TextButton(onClick=close){Text("إلغاء",color=Muted)}},containerColor=Surface)}
 @Composable private fun ConfirmDeleteDialog(title:String,body:String,close:()->Unit,confirm:()->Unit){AlertDialog(onDismissRequest=close,title={Text(title,color=Text)},text={Text(body,color=Muted)},confirmButton={Button(onClick=confirm,colors=ButtonDefaults.buttonColors(containerColor=Danger,contentColor=Navy)){Text("حذف")}},dismissButton={TextButton(onClick=close){Text("إلغاء",color=Muted)}},containerColor=Surface)}
