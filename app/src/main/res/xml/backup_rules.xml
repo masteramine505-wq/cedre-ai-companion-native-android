@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Private work data (tasks, ideas, checkpoints, preferences) must not be
+     transferred by automatic cloud backup or device-to-device transfer. -->
+<full-backup-content>
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

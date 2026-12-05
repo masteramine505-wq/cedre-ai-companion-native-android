@@ -33,6 +33,10 @@ Use the APK attached to the GitHub Release matching the source version. The Beta
 - Android 8.0 (API 26) or newer.
 - No network connection is required for the core local-first features.
 
+## Data and backup
+
+Your tasks, ideas, checkpoints, and preferences stay in the app's private on-device storage. Automatic Android cloud backup and device-to-device transfer are disabled (`android:allowBackup="false"`), so private work data is never silently copied to a backup provider. No export or restore feature exists on this branch; the reviewed password-encrypted export is available on the Beta 0.2.0 hardening branch.
+
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). This license does not grant permission to use CÈDRE AI names, logos, or other trademarks beyond normal attribution.
